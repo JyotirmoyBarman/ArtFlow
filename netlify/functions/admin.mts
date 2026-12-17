@@ -16,11 +16,14 @@ import {
   readDays,
   readRecent,
   emptyDay,
+  emptyTraffic,
   mergeDayInto,
+  mergeTrafficInto,
   updateDay,
   utcDate,
   type Counter,
   type DayStats,
+  type Traffic,
 } from '../lib/analytics.ts';
 
 const TOKEN_TTL_MS = 7 * 24 * 60 * 60 * 1000;
@@ -83,13 +86,22 @@ function rangeDates(days: number): string[] {
   return out;
 }
 
-function merge(days: DayStats[]) {
+/** Human traffic for a day, plus bot traffic when `withBots` is set. */
+function visible(d: DayStats, withBots: boolean): Traffic {
+  if (!withBots) return d;
+  const t = emptyTraffic();
+  mergeTrafficInto(t, d);
+  mergeTrafficInto(t, d.bots);
+  return t;
+}
+
+function merge(days: DayStats[], withBots: boolean) {
   const all = emptyDay('total');
   for (const d of days) mergeDayInto(all, d);
-  const { countries, api, hours, pageviews, visitors, sessions } = all;
-  const c = all;
+  const c = visible(all, withBots);
+  const { countries, hours, pageviews, visitors, sessions } = c;
 
-  const apiList = Object.entries(api)
+  const apiList = Object.entries(all.api)
     .map(([endpoint, s]) => ({ endpoint, ...s }))
     .sort((a, b) => b.count - a.count);
 
@@ -103,13 +115,17 @@ function merge(days: DayStats[]) {
       apiErrors: apiList.reduce((n, a) => n + a.errors, 0),
       events: Object.values(c.events).reduce((n, v) => n + v, 0),
     },
-    daily: days.map((d) => ({
-      date: d.date,
-      pageviews: d.pageviews,
-      visitors: d.visitors,
-      sessions: d.sessions,
-      api: Object.values(d.api).reduce((n, a) => n + a.count, 0),
-    })),
+    daily: days.map((d) => {
+      const v = visible(d, withBots);
+      return {
+        date: d.date,
+        pageviews: v.pageviews,
+        visitors: v.visitors,
+        sessions: v.sessions,
+        bots: d.bots.pageviews,
+        api: Object.values(d.api).reduce((n, a) => n + a.count, 0),
+      };
+    }),
     hours,
     countries: Object.entries(countries)
       .map(([code, s]) => ({ code, ...s }))
@@ -122,6 +138,16 @@ function merge(days: DayStats[]) {
     hosts: top(c.hosts),
     events: top(c.events),
     api: apiList,
+    // Always reported, whether or not bots are included above.
+    bots: {
+      included: withBots,
+      pageviews: all.bots.pageviews,
+      agents: top(all.bots.browsers, 20),
+      countries: Object.entries(all.bots.countries)
+        .map(([code, s]) => ({ code, ...s }))
+        .sort((a, b) => b.views - a.views)
+        .slice(0, 10),
+    },
   };
 }
 
@@ -166,12 +192,13 @@ export default async (req: Request, context: Context): Promise<Response> => {
     const asked = Number(url.searchParams.get('days') ?? 30);
     const days = ALLOWED_RANGES.has(asked) ? asked : 30;
     const dates = rangeDates(days);
+    const withBots = url.searchParams.get('bots') === 'include';
     const [dayStats, recent] = await Promise.all([readDays(store, dates), readRecent(store)]);
     await record('/api/admin/stats', true);
     return json({
       range: { days, from: dates[0], to: dates[dates.length - 1] },
-      ...merge(dayStats),
-      recent,
+      ...merge(dayStats, withBots),
+      recent: withBots ? recent : recent.filter((v) => !v.bot),
       store: context.deploy?.context === 'production' || !context.deploy?.context ? 'production' : 'preview',
       generatedAt: new Date().toISOString(),
     });

@@ -16,7 +16,7 @@ export interface Stats {
     apiErrors: number;
     events: number;
   };
-  daily: { date: string; pageviews: number; visitors: number; sessions: number; api: number }[];
+  daily: { date: string; pageviews: number; visitors: number; sessions: number; bots: number; api: number }[];
   hours: number[];
   countries: { code: string; name: string; views: number; visitors: number }[];
   cities: Ranked[];
@@ -36,7 +36,14 @@ export interface Stats {
     device: string;
     browser: string;
     host: string;
+    bot?: boolean;
   }[];
+  bots: {
+    included: boolean;
+    pageviews: number;
+    agents: Ranked[];
+    countries: { code: string; name: string; views: number; visitors: number }[];
+  };
   store: 'production' | 'preview';
   generatedAt: string;
 }
@@ -82,10 +89,10 @@ export async function login(password: string): Promise<void> {
   localStorage.setItem(TOKEN_KEY, JSON.stringify(data));
 }
 
-export async function fetchStats(days: number): Promise<Stats> {
+export async function fetchStats(days: number, includeBots = false): Promise<Stats> {
   const token = getToken();
   if (!token) throw new AuthError('Signed out');
-  const res = await fetch(`/api/admin/stats?days=${days}`, {
+  const res = await fetch(`/api/admin/stats?days=${days}${includeBots ? '&bots=include' : ''}`, {
     headers: { authorization: `Bearer ${token}` },
     cache: 'no-store',
   });

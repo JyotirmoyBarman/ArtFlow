@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useState, type FormEvent, type ReactNo
 import {
   Activity,
   ArrowUpRight,
+  Bot,
   Eye,
   EyeOff,
   Globe2,
@@ -22,6 +23,8 @@ import { NO_TRACK_KEY } from '@/analytics/tracker';
 import { AuthError, clearToken, fetchStats, getToken, login, type Stats } from './api';
 import { BarList, ColumnChart, type Column } from './charts';
 import { EVENT_LABELS, PAGE_LABELS, countryName, flag, longDate, num, pct, shortDate, timeAgo } from './format';
+
+const FILTER_BOTS_KEY = 'artflow:admin-filter-bots';
 
 const RANGES = [
   { days: 1, label: 'Today' },
@@ -140,12 +143,13 @@ function Dashboard({ onSignOut }: { onSignOut: (msg?: string) => void }) {
   const [table, setTable] = useState(false);
   const [now, setNow] = useState(Date.now());
   const [tracked, setTracked] = useState(() => localStorage.getItem(NO_TRACK_KEY) !== '1');
+  const [filterBots, setFilterBots] = useState(() => localStorage.getItem(FILTER_BOTS_KEY) !== '0');
 
   const load = useCallback(
     async (quiet = false) => {
       if (!quiet) setLoading(true);
       try {
-        const s = await fetchStats(days);
+        const s = await fetchStats(days, !filterBots);
         setStats(s);
         setError(null);
       } catch (e) {
@@ -156,7 +160,7 @@ function Dashboard({ onSignOut }: { onSignOut: (msg?: string) => void }) {
         setNow(Date.now());
       }
     },
-    [days, onSignOut],
+    [days, filterBots, onSignOut],
   );
 
   useEffect(() => {
@@ -169,6 +173,12 @@ function Dashboard({ onSignOut }: { onSignOut: (msg?: string) => void }) {
     const id = setInterval(() => setNow(Date.now()), 30_000);
     return () => clearInterval(id);
   }, []);
+
+  const toggleBots = () => {
+    const next = !filterBots;
+    localStorage.setItem(FILTER_BOTS_KEY, next ? '1' : '0');
+    setFilterBots(next);
+  };
 
   const toggleTracking = () => {
     const next = !tracked;
@@ -238,6 +248,28 @@ function Dashboard({ onSignOut }: { onSignOut: (msg?: string) => void }) {
               ))}
             </div>
             <button
+              role="switch"
+              aria-checked={filterBots}
+              onClick={toggleBots}
+              title={filterBots ? 'Bots and crawlers are hidden from every number' : 'Bots and crawlers are included in every number'}
+              className={`flex items-center gap-2 rounded-xl px-3 py-2 text-[12px] font-medium ring-1 transition ${
+                filterBots
+                  ? 'bg-violet-500/15 text-violet-100 ring-violet-400/30'
+                  : 'bg-white/[0.04] text-ink-300 ring-white/[0.07] hover:text-white'
+              }`}
+            >
+              <Bot className="h-3.5 w-3.5" />
+              Filter out bots
+              <span
+                aria-hidden
+                className={`relative h-4 w-7 rounded-full transition ${filterBots ? 'bg-violet-500' : 'bg-white/15'}`}
+              >
+                <span
+                  className={`absolute top-0.5 h-3 w-3 rounded-full bg-white shadow transition-all ${filterBots ? 'left-3.5' : 'left-0.5'}`}
+                />
+              </span>
+            </button>
+            <button
               onClick={() => void load()}
               className="flex items-center gap-1.5 rounded-xl bg-white/[0.04] px-3 py-2 text-[12px] font-medium text-ink-200 ring-1 ring-white/[0.07] transition hover:text-white"
               title="Refresh (auto-refreshes every minute)"
@@ -261,6 +293,15 @@ function Dashboard({ onSignOut }: { onSignOut: (msg?: string) => void }) {
           <div role="alert" className="rounded-2xl bg-rose-500/10 px-4 py-3 text-[13px] text-rose-200 ring-1 ring-rose-400/20">
             {error}
           </div>
+        )}
+
+        {stats && stats.bots.pageviews > 0 && (
+          <p className="flex items-center gap-2 text-[12px] text-ink-400">
+            <Bot className="h-3.5 w-3.5" />
+            {filterBots
+              ? `${num(stats.bots.pageviews)} bot page ${stats.bots.pageviews === 1 ? 'view' : 'views'} hidden in this period.`
+              : `Including ${num(stats.bots.pageviews)} bot page ${stats.bots.pageviews === 1 ? 'view' : 'views'} in this period.`}
+          </p>
         )}
 
         {!stats && loading && (
@@ -351,6 +392,27 @@ function Dashboard({ onSignOut }: { onSignOut: (msg?: string) => void }) {
                     <h3 className="mb-3 mt-5 text-[11px] font-medium uppercase tracking-wider text-ink-400">Page views by site</h3>
                     <BarList total={t.pageviews} rows={stats.hosts.map((h) => ({ key: h.key, label: h.key, value: h.count }))} limit={4} />
                   </>
+                )}
+              </Card>
+              <Card
+                title="Bots & crawlers"
+                icon={<Bot />}
+                subtitle={filterBots ? 'Hidden from every other number on this page' : 'Included in every number on this page'}
+              >
+                <BarList
+                  total={stats.bots.pageviews}
+                  rows={stats.bots.agents.map((a) => ({ key: a.key, label: a.key, value: a.count }))}
+                  empty="No bots in this period"
+                  limit={6}
+                />
+                {stats.bots.countries.length > 0 && (
+                  <p className="mt-4 text-[12px] text-ink-400">
+                    From{' '}
+                    {stats.bots.countries
+                      .slice(0, 4)
+                      .map((c) => `${flag(c.code)} ${countryName(c.code, c.name)}`)
+                      .join(', ')}
+                  </p>
                 )}
               </Card>
             </div>
@@ -483,6 +545,11 @@ function RecentList({ stats, now }: { stats: Stats; now: number }) {
             <span className="block truncate text-ink-100">
               {v.city ? `${v.city}, ` : ''}
               {countryName(v.cc, v.country)}
+              {v.bot && (
+                <span className="ml-2 rounded bg-white/[0.06] px-1.5 py-0.5 align-middle text-[10px] font-medium uppercase tracking-wide text-ink-300">
+                  bot
+                </span>
+              )}
             </span>
             <span className="block truncate text-[11px] text-ink-400">
               {PAGE_LABELS[v.path] ?? v.path} · {v.device} · {v.browser}

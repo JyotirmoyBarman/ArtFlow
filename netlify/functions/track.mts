@@ -11,6 +11,7 @@ import {
   bump,
   bumpApi,
   isBot,
+  botName,
   json,
   pushRecent,
   updateDay,
@@ -62,7 +63,7 @@ export default async (req: Request, context: Context): Promise<Response> => {
   const today = utcDate();
   const ua = req.headers.get('user-agent') ?? '';
 
-  let body: { host?: unknown; items?: unknown };
+  let body: { host?: unknown; items?: unknown; bot?: unknown };
   try {
     const text = await req.text();
     if (text.length > 20_000) throw new Error('too large');
@@ -73,18 +74,17 @@ export default async (req: Request, context: Context): Promise<Response> => {
     return json({ ok: false, error: 'bad request' }, 400, CORS);
   }
 
-  // Ignore crawlers and headless browsers, but still count the API call.
-  if (isBot(ua)) {
-    await updateDay(store, today, (d) => bumpApi(d, '/api/track', true));
-    return json({ ok: true, ignored: 'bot' }, 202, CORS);
-  }
+  // Crawlers and automated browsers (flagged by user agent, or by the page itself when
+  // navigator.webdriver is set) are recorded separately so the dashboard can filter them.
+  const automated = body.bot === 1;
+  const bot = automated || isBot(ua);
 
   const items = (body.items as Item[]).slice(0, MAX_ITEMS).filter((i) => i && typeof i === 'object');
   const host = cleanHost(body.host);
   const cc = (context.geo?.country?.code ?? 'XX').toUpperCase().slice(0, 2);
   const countryName = context.geo?.country?.name ?? 'Unknown';
   const city = (context.geo?.city ?? '').slice(0, 60);
-  const browser = browserFromUA(ua);
+  const browser = bot ? botName(ua, automated) : browserFromUA(ua);
   const now = Date.now();
   const hour = new Date(now).getUTCHours();
 
@@ -100,10 +100,12 @@ export default async (req: Request, context: Context): Promise<Response> => {
       device: typeof it.d === 'string' && DEVICES.has(it.d) ? it.d : 'desktop',
       browser,
       host,
+      ...(bot ? { bot: true } : {}),
     }));
 
-  const ok = await updateDay(store, today, (d) => {
-    bumpApi(d, '/api/track', true);
+  const ok = await updateDay(store, today, (day) => {
+    bumpApi(day, '/api/track', true);
+    const d = bot ? day.bots : day;
     for (const it of items) {
       if (it.k === 'pv') {
         const path = cleanPath(it.p);

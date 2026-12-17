@@ -23,8 +23,8 @@ export interface ApiStat {
   errors: number;
 }
 
-export interface DayStats {
-  date: string;
+/** Visit counts for one audience (people, or bots). */
+export interface Traffic {
   pageviews: number;
   visitors: number;
   sessions: number;
@@ -35,10 +35,17 @@ export interface DayStats {
   pages: Counter;
   referrers: Counter;
   devices: Counter;
+  /** Browser names for people; crawler names (Googlebot, …) for bots. */
   browsers: Counter;
   hosts: Counter;
   events: Counter;
+}
+
+/** One UTC day: human traffic at the top level, bot traffic kept apart in `bots`. */
+export interface DayStats extends Traffic {
+  date: string;
   api: Record<string, ApiStat>;
+  bots: Traffic;
 }
 
 export interface RecentVisit {
@@ -50,6 +57,8 @@ export interface RecentVisit {
   device: string;
   browser: string;
   host: string;
+  /** Set when the visit came from a crawler or automated browser. */
+  bot?: boolean;
 }
 
 /** Cap on distinct keys kept per breakdown; the long tail folds into "Other". */
@@ -57,9 +66,8 @@ const MAX_KEYS = 150;
 const RECENT_MAX = 50;
 export const OTHER = 'Other';
 
-export function emptyDay(date: string): DayStats {
+export function emptyTraffic(): Traffic {
   return {
-    date,
     pageviews: 0,
     visitors: 0,
     sessions: 0,
@@ -72,16 +80,26 @@ export function emptyDay(date: string): DayStats {
     browsers: {},
     hosts: {},
     events: {},
-    api: {},
   };
+}
+
+export function emptyDay(date: string): DayStats {
+  return { date, ...emptyTraffic(), api: {}, bots: emptyTraffic() };
+}
+
+function normalizeTraffic<T extends Traffic>(raw: Partial<T> | undefined, base: T): T {
+  const t = { ...base, ...(raw ?? {}) } as T;
+  if (!Array.isArray(t.hours) || t.hours.length !== 24) t.hours = base.hours;
+  return t;
 }
 
 /** Fill in any fields missing from older stored records. */
 function normalizeDay(raw: unknown, date: string): DayStats {
   const base = emptyDay(date);
   if (!raw || typeof raw !== 'object') return base;
-  const d = { ...base, ...(raw as Partial<DayStats>) };
-  if (!Array.isArray(d.hours) || d.hours.length !== 24) d.hours = base.hours;
+  const d = normalizeTraffic(raw as Partial<DayStats>, base);
+  d.bots = normalizeTraffic(d.bots, emptyTraffic());
+  if (!d.api || typeof d.api !== 'object') d.api = {};
   return d;
 }
 
@@ -169,8 +187,8 @@ function addCounter(into: Counter, from: Counter): void {
   for (const [k, v] of Object.entries(from ?? {})) into[k] = (into[k] ?? 0) + v;
 }
 
-/** Add one day's (or shard's) counts into another. */
-export function mergeDayInto(into: DayStats, from: DayStats): void {
+/** Add one audience's counts into another. */
+export function mergeTrafficInto(into: Traffic, from: Traffic): void {
   into.pageviews += from.pageviews;
   into.visitors += from.visitors;
   into.sessions += from.sessions;
@@ -181,14 +199,20 @@ export function mergeDayInto(into: DayStats, from: DayStats): void {
     t.visitors += c.visitors;
     into.countries[code] = t;
   }
+  for (const k of ['cities', 'pages', 'referrers', 'devices', 'browsers', 'hosts', 'events'] as const) {
+    addCounter(into[k], from[k]);
+  }
+}
+
+/** Add one day's (or shard's) counts into another. */
+export function mergeDayInto(into: DayStats, from: DayStats): void {
+  mergeTrafficInto(into, from);
+  mergeTrafficInto(into.bots, from.bots);
   for (const [ep, a] of Object.entries(from.api)) {
     const t = into.api[ep] ?? { count: 0, errors: 0 };
     t.count += a.count;
     t.errors += a.errors;
     into.api[ep] = t;
-  }
-  for (const k of ['cities', 'pages', 'referrers', 'devices', 'browsers', 'hosts', 'events'] as const) {
-    addCounter(into[k], from[k]);
   }
 }
 
@@ -291,6 +315,37 @@ export function browserFromUA(ua: string): string {
   return 'Other';
 }
 
+const BOT_NAMES: [RegExp, string][] = [
+  [/googlebot|google-inspectiontool|googleother|adsbot-google|mediapartners-google/i, 'Googlebot'],
+  [/bingbot|bingpreview|msnbot/i, 'Bingbot'],
+  [/yandex/i, 'YandexBot'],
+  [/baiduspider/i, 'Baiduspider'],
+  [/duckduckbot|duckassistbot/i, 'DuckDuckBot'],
+  [/applebot/i, 'Applebot'],
+  [/gptbot|chatgpt-user|oai-searchbot/i, 'OpenAI'],
+  [/claudebot|claude-web|anthropic-ai/i, 'ClaudeBot'],
+  [/perplexitybot/i, 'PerplexityBot'],
+  [/ahrefsbot/i, 'AhrefsBot'],
+  [/semrushbot/i, 'SemrushBot'],
+  [/facebookexternalhit|meta-externalagent/i, 'Facebook'],
+  [/twitterbot/i, 'Twitterbot'],
+  [/linkedinbot/i, 'LinkedInBot'],
+  [/slackbot/i, 'Slackbot'],
+  [/discordbot/i, 'Discordbot'],
+  [/whatsapp/i, 'WhatsApp'],
+  [/telegrambot/i, 'TelegramBot'],
+  [/lighthouse|pagespeed|chrome-lighthouse/i, 'Lighthouse'],
+  [/headlesschrome|headless/i, 'Headless Chrome'],
+  [/puppeteer|playwright|phantomjs|selenium/i, 'Automation'],
+];
+
+/** A readable name for a crawler or automated browser. */
+export function botName(ua: string, automated = false): string {
+  for (const [re, name] of BOT_NAMES) if (re.test(ua)) return name;
+  if (/bot|crawl|spider|slurp/i.test(ua)) return 'Other crawler';
+  return automated ? 'Automated browser' : 'Other crawler';
+}
+
 export function isBot(ua: string): boolean {
-  return /bot|crawl|spider|slurp|headlesschrome|lighthouse|facebookexternalhit|embedly|preview/i.test(ua);
+  return !ua || /bot|crawl|spider|slurp|headless|lighthouse|pagespeed|facebookexternalhit|meta-externalagent|embedly|preview|whatsapp|puppeteer|playwright|phantomjs|selenium/i.test(ua);
 }

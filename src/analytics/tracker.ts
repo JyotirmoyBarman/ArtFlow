@@ -74,7 +74,9 @@ function flush(useBeacon = false): void {
     timer = null;
   }
   if (!queue.length) return;
-  const body = JSON.stringify({ host: window.location.host, items: queue.splice(0, 50) });
+  // Automated browsers (Selenium, Puppeteer, Playwright…) report themselves so they're counted as bots.
+  const bot = navigator.webdriver ? { bot: 1 } : {};
+  const body = JSON.stringify({ host: window.location.host, items: queue.splice(0, 50), ...bot });
   const blob = new Blob([body], { type: 'text/plain' });
   if (useBeacon && navigator.sendBeacon?.(endpoint(), blob)) return;
   void fetch(endpoint(), { method: 'POST', body, headers: { 'content-type': 'text/plain' }, keepalive: true }).catch(
