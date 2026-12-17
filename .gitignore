@@ -1,0 +1,8 @@
+node_modules
+dist
+*.local
+.DS_Store
+*.tsbuildinfo
+
+# Packaged builds for drag-and-drop hosting
+*.zip
