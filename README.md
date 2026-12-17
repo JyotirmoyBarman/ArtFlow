@@ -1,6 +1,6 @@
 # ArtFlow — Create Without Limits
 
-ArtFlow is an interactive generative-art studio that runs entirely in the browser: no account, no backend, no API keys. You pick a style, shape it with live controls, and export the result as a high-resolution PNG.
+ArtFlow is an interactive generative-art studio that runs entirely in the browser: no account and no API keys. The only server code is a pair of small Netlify functions for private visitor analytics. You pick a style, shape it with live controls, and export the result as a high-resolution PNG.
 
 ![stack](https://img.shields.io/badge/React-19-61dafb) ![stack](https://img.shields.io/badge/p5.js-1.11-ed225d) ![stack](https://img.shields.io/badge/TypeScript-5.9-3178c6) ![stack](https://img.shields.io/badge/Tailwind-4-38bdf8)
 
@@ -51,6 +51,17 @@ npm run preview  # serve the production build
 
 Shortcuts are ignored while you are typing in a text field.
 
+## Private analytics dashboard (`/admin`)
+
+The Netlify site has a password-protected dashboard at **`/admin`** showing visitors, page views, visitors by country and city, live visits, referrers, devices and browsers, app activity (artworks generated, PNG downloads, saves, share links) and API requests with error counts. It covers today, 7, 30 or 90 days.
+
+- **Tracking** (`src/analytics/tracker.ts`) sends batched page views and app events to `/api/track`. It uses no cookies and stores no IP addresses or IDs. Country and city come from Netlify's edge geolocation, and each browser is counted once per day by remembering only the date of its last visit. Tracking is off on `localhost`, and the dashboard has a switch to stop counting your own visits.
+- **Bots.** Crawlers (identified by user agent) and automated browsers (`navigator.webdriver`) are stored separately and named, for example Googlebot, Bingbot, ClaudeBot, Facebook or Headless Chrome. The dashboard's **Filter out bots** switch is on by default and hides them from every number. Switch it off to include them. The *Bots & crawlers* card shows which ones visited either way. The GitHub Pages copy reports to the Netlify site.
+- **Storage** is Netlify Blobs. Each UTC day is a JSON aggregate, sharded while live and updated with ETag-conditional writes so concurrent visits never overwrite each other. Finished days are compacted into one record.
+- **Functions** live in `netlify/functions/`: `track.mts` handles `POST /api/track`, and `admin.mts` handles `POST /api/admin/login` and `GET /api/admin/stats`. Shared code is in `netlify/lib/analytics.ts`.
+- **Password.** Set the site environment variables `ADMIN_PASSWORD` and `ADMIN_SESSION_SECRET` in Netlify (Site configuration → Environment variables). Sign-in returns an HMAC-signed token valid for 7 days, and changing either variable signs every session out.
+- **Local development.** `@netlify/vite-plugin` runs the functions and an emulated Blobs store inside `npm run dev`. Start it with `ADMIN_PASSWORD=… ADMIN_SESSION_SECRET=… npm run dev` and open `/admin/index.html`. Preview and branch deploys write to a separate `analytics-preview` store, so testing never touches production stats.
+
 ## Architecture
 
 ```
@@ -62,6 +73,11 @@ src/
   store/        Zustand stores: studio (history), gallery (IndexedDB), prefs, toasts, router
   components/   layout, workspace, controls, ui primitives
   pages/        Create, Explore, Gallery, Settings
+  analytics/    visit and event tracker
+  admin/        the /admin dashboard (separate entry: admin/index.html)
+netlify/
+  functions/    track + admin serverless functions
+  lib/          analytics storage (Netlify Blobs)
   hooks/ utils/ types/ styles/
 ```
 

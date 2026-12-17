@@ -7,6 +7,7 @@ import { useRouter } from './router';
 import { toast } from './toast';
 import { getGenerator } from '@/generators';
 import { sanitizeSettings } from '@/engine/settings';
+import { trackEvent } from '@/analytics/tracker';
 
 export async function copyText(text: string, label: string): Promise<void> {
   try {
@@ -32,6 +33,7 @@ export function copySeed(): void {
 }
 
 export function shareLink(settings: ArtworkSettings, name: string): string {
+  trackEvent('share');
   const json = JSON.stringify({ s: settings, n: name });
   const b64 = btoa(unescape(encodeURIComponent(json))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
   return `${window.location.origin}${window.location.pathname}#/create?art=${b64}`;
@@ -57,6 +59,7 @@ export async function saveCurrent(): Promise<void> {
     const exists = st.savedId && useGallery.getState().items.some((i) => i.id === st.savedId);
     const item = await useGallery.getState().save(st.settings, st.name, exists ? st.savedId : null);
     useStudio.getState().setSavedId(item.id);
+    trackEvent('save');
     toast.success(exists ? 'Gallery artwork updated' : 'Saved to My Gallery', item.name);
   } catch (e) {
     toast.error('Could not save artwork', e instanceof Error ? e.message : undefined);

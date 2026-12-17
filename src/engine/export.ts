@@ -4,6 +4,7 @@ import type { ArtworkSettings, ExportFormat } from '@/types';
 import { canvasToBlob, renderToCanvas } from './renderer';
 import { addPngText, readPngText } from '@/utils/pngMeta';
 import { sanitizeSettings } from './settings';
+import { trackEvent } from '@/analytics/tracker';
 
 export const EXPORT_FORMATS: ExportFormat[] = [
   { id: 'hd', label: 'Full HD', width: 1920, height: 1080, aspect: '16:9', group: 'Landscape' },
@@ -46,6 +47,7 @@ export async function exportArtworkPng(settings: ArtworkSettings, name: string, 
 }
 
 export function downloadBlob(blob: Blob, filename: string): void {
+  trackEvent('export');
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
   a.href = url;
