@@ -6,3 +6,6 @@ dist
 
 # Packaged builds for drag-and-drop hosting
 *.zip
+
+# Local Netlify folder
+.netlify

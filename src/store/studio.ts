@@ -9,6 +9,7 @@ import { PRESETS } from '@/presets';
 import { suggestName } from '@/utils/names';
 import { Rng, randomSeed, uid } from '@/utils/random';
 import { usePrefs } from './prefs';
+import { trackEvent } from '@/analytics/tracker';
 
 interface Snapshot {
   settings: ArtworkSettings;
@@ -182,6 +183,7 @@ export const useStudio = create<StudioState>()(
         get().apply({ ...s, seed: randomSeed() });
       },
       generate: () => {
+        trackEvent('generate');
         const prefs = usePrefs.getState();
         const next = generateNew(get().settings, {
           randomPalette: prefs.randomPaletteOnGenerate,
@@ -195,6 +197,7 @@ export const useStudio = create<StudioState>()(
         set({ recents: [recent, ...st.recents].slice(0, 12) });
       },
       randomize: () => {
+        trackEvent('randomize');
         const s = get().settings;
         get().apply({ ...s, params: randomizeParams(s) });
       },

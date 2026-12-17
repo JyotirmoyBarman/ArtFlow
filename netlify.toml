@@ -1,0 +1,20 @@
+# Netlify build settings (used when the site is linked to the GitHub repo,
+# and by `netlify deploy`).
+[build]
+  command = "npm run build"
+  publish = "dist"
+
+[functions]
+  directory = "netlify/functions"
+
+# Keep the private dashboard out of search engines.
+[[headers]]
+  for = "/admin/*"
+  [headers.values]
+    X-Robots-Tag = "noindex, nofollow"
+    Cache-Control = "no-store"
+
+[[redirects]]
+  from = "/admin"
+  to = "/admin/"
+  status = 301
